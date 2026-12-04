@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Presençômetro Escolar</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #eef2ff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 16px;
+            box-sizing: border-box;
+        }
+        .container {
+            background-color: #ffffff;
+            padding: 28px;
+            border-radius: 16px;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+            width: 100%;
+            max-width: 420px;
+            text-align: center;
+        }
+        .badge {
+            background-color: #dbeafe;
+            color: #1e40af;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 4px 12px;
+            border-radius: 20px;
+            display: inline-block;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+        }
+        h2 {
+            color: #1e293b;
+            margin: 0 0 8px 0;
+        }
+        p {
+            color: #64748b;
+            font-size: 14px;
+            margin-bottom: 24px;
+        }
+        .form-group {
+            margin-bottom: 16px;
+            text-align: left;
+        }
+        label {
+            display: block;
+            font-size: 14px;
+            font-weight: 600;
+            color: #334155;
+            margin-bottom: 6px;
+        }
+        input, select {
+            width: 100%;
+            padding: 12px;
+            border: 1.5px solid #cbd5e1;
+            border-radius: 8px;
+            font-size: 16px;
+            box-sizing: border-box;
+            background-color: #f8fafc;
+        }
+        input:focus, select:focus {
+            outline: none;
+            border-color: #2563eb;
+            background-color: #ffffff;
+        }
+        button {
+            width: 100%;
+            padding: 14px;
+            background-color: #2563eb;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background-color 0.2s;
+            margin-top: 8px;
+        }
+        button:hover:not(:disabled) {
+            background-color: #1d4ed8;
+        }
+        button:disabled {
+            background-color: #94a3b8;
+            cursor: not-allowed;
+        }
+        #mensagem {
+            margin-top: 16px;
+            font-size: 14px;
+            font-weight: 600;
+            padding: 12px;
+            border-radius: 8px;
+            display: none;
+            line-height: 1.4;
+        }
+        .sucesso {
+            background-color: #dcfce7;
+            color: #166534;
+            border: 1px solid #bbf7d0;
+        }
+        .erro {
+            background-color: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #fecaca;
+        }
+        .aviso {
+            background-color: #fef3c7;
+            color: #92400e;
+            border: 1px solid #fde68a;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <span class="badge">Controle de Frequência</span>
+    <h2>Check-in do Aluno</h2>
+    <p>Preencha seus dados para atualizar o painel da escola.</p>
+
+    <form id="formPresenca">
+        <div class="form-group">
+            <label for="matricula">Matrícula / RA</label>
+            <input type="text" id="matricula" inputmode="numeric" placeholder="Ex: 20260145" required>
+        </div>
+
+        <div class="form-group">
+            <label for="nome">Nome Completo</label>
+            <input type="text" id="nome" placeholder="Ex: Lucas Mendes" required>
+        </div>
+
+        <div class="form-group">
+            <label for="turma">Turma / Série</label>
+            <select id="turma" required>
+                <option value="" disabled selected>Selecione sua turma</option>
+                <option value="1º Ano A">1º Ano A</option>
+                <option value="1º Ano B">1º Ano B</option>
+                <option value="2º Ano A">2º Ano A</option>
+                <option value="2º Ano B">2º Ano B</option>
+                <option value="3º Ano A">3º Ano A</option>
+                <option value="3º Ano B">3º Ano B</option>
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="tipo">Movimentação</label>
+            <select id="tipo" required>
+                <option value="Entrada">Cheguei na Escola (Entrada)</option>
+                <option value="Saída">Estou Saindo (Saída)</option>
+            </select>
+        </div>
+
+        <button type="submit" id="btnEnviar">Registrar Presença</button>
+    </form>
+
+    <div id="mensagem"></div>
+</div>
+
+<script>
+    // =========================================================================
+    // CONFIGURAÇÕES PRINCIPAIS
+    // =========================================================================
+    const API_URL = "https://prod-00.brazilsouth.logic.azure.com:443/workflows/SEU-LINK-AQUI";
+    
+    // Tempo em minutos que o celular fica bloqueado após um registro (ex: 60 min)
+    // DICA: Se for usar um tablet fixo na portaria para vários alunos, mude para 0!
+    const TEMPO_BLOQUEIO_MINUTOS = 60; 
+
+    const form = document.getElementById('formPresenca');
+    const btnEnviar = document.getElementById('btnEnviar');
+    const divMensagem = document.getElementById('mensagem');
+
+    // Verifica assim que a página abre se o celular já registrou recentemente
+    window.addEventListener('DOMContentLoaded', verificarBloqueio);
+
+    function verificarBloqueio() {
+        if (TEMPO_BLOQUEIO_MINUTOS <= 0) return false;
+
+        const ultimoRegistro = localStorage.getItem('presencometro_ultimo_envio');
+        const ultimaMatricula = localStorage.getItem('presencometro_matricula');
+
+        if (ultimoRegistro) {
+            const agora = Date.now();
+            const diferencaMinutos = (agora - parseInt(ultimoRegistro)) / (1000 * 60);
+
+            if (diferencaMinutos < TEMPO_BLOQUEIO_MINUTOS) {
+                const minutosRestantes = Math.ceil(TEMPO_BLOQUEIO_MINUTOS - diferencaMinutos);
+                btnEnviar.disabled = true;
+                btnEnviar.innerText = "Registro Bloqueado Temporariamente";
+                mostrarMensagem(
+                    `Este aparelho já registrou presença recentemente (Matrícula: ${ultimaMatricula}). Aguarde ${minutosRestantes} minuto(s) para um novo registro.`,
+                    "aviso"
+                );
+                return true;
+            }
+        }
+        return false;
+    }
+
+    form.addEventListener('submit', async function(event) {
+        event.preventDefault();
+
+        // Garante que não está bloqueado antes de enviar
+        if (verificarBloqueio()) return;
+
+        const matricula = document.getElementById('matricula').value.trim();
+        const nome = document.getElementById('nome').value.trim();
+        const turma = document.getElementById('turma').value;
+        const tipo = document.getElementById('tipo').value;
+
+        btnEnviar.disabled = true;
+        btnEnviar.innerText = "Enviando para o painel...";
+        divMensagem.style.display = "none";
+
+        // Pacote de dados para o Power BI
+        const dadosAluno = {
+            matricula: matricula,
+            nome: nome,
+            turma: turma,
+            tipo: tipo,
+            dataHora: new Date().toISOString(),
+            contagem: tipo === "Entrada" ? 1 : -1
+        };
+
+        try {
+            const resposta = await fetch(API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                // Lembrete: Se conectar direto na API de Streaming do Power BI (sem Power Automate),
+                // use: body: JSON.stringify([dadosAluno])
+                body: JSON.stringify(dadosAluno)
+            });
+
+            if (resposta.ok) {
+                // Salva a data/hora do registro no navegador do aluno para ativar a trava
+                localStorage.setItem('presencometro_ultimo_envio', Date.now().toString());
+                localStorage.setItem('presencometro_matricula', matricula);
+
+                mostrarMensagem(`Presença de ${nome} (${turma}) confirmada com sucesso!`, "sucesso");
+                form.reset();
+                
+                // Aplica o bloqueio imediatamente na tela
+                if (TEMPO_BLOQUEIO_MINUTOS > 0) {
+                    verificarBloqueio();
+                } else {
+                    btnEnviar.disabled = false;
+                    btnEnviar.innerText = "Registrar Presença";
+                }
+            } else {
+                throw new Error("Falha ao comunicar com o servidor.");
+            }
+        } catch (erro) {
+            console.error("Erro:", erro);
+            mostrarMensagem("Não foi possível registrar. Verifique a internet ou a URL da API.", "erro");
+            btnEnviar.disabled = false;
+            btnEnviar.innerText = "Registrar Presença";
+        }
+    });
+
+    function mostrarMensagem(texto, tipo) {
+        divMensagem.innerText = texto;
+        divMensagem.className = tipo;
+        divMensagem.style.display = "block";
+    }
+</script>
+
+</body>
+</html>
